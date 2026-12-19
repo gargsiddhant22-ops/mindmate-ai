@@ -23,12 +23,13 @@ h2{color:#7051a4}
 p{line-height:1.6}
 .card{background:#f4effb;border-radius:14px;padding:15px;margin:12px 0}
 .action{background:#8b6cc5;color:white;border:0;border-radius:11px;padding:12px 17px;cursor:pointer;font-size:15px}
+.action:disabled{opacity:.6;cursor:wait}
 .moods{display:flex;flex-wrap:wrap;gap:8px}
 .moods button{background:#eee7f8;border:1px solid #e2d6f3;border-radius:12px;padding:12px;cursor:pointer}
 textarea,input{font:inherit;border:1px solid #d9cde9;border-radius:10px;padding:12px}
 textarea{width:100%;min-height:110px;resize:vertical}
 #chatlog{height:310px;overflow-y:auto;background:#faf8fd;border:1px solid #eee7f8;border-radius:12px;padding:12px;margin-bottom:12px}
-.bubble{padding:11px 14px;border-radius:14px;margin:9px 0;max-width:88%;line-height:1.5;overflow-wrap:anywhere}
+.bubble{padding:11px 14px;border-radius:14px;margin:9px 0;max-width:88%;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
 .bubble.user{background:#e8def8;margin-left:auto}
 .bubble.bot{background:#f1edf7;margin-right:auto}
 #chatForm{display:flex;gap:8px}
@@ -90,11 +91,11 @@ footer{text-align:center;color:#81758e;font-size:13px;padding:15px}
 </div>
 
 <form id="chatForm">
-<input id="chatInput" type="text" placeholder="Type your message..." autocomplete="off" required>
+<input id="chatInput" type="text" placeholder="Type your message..." autocomplete="off" maxlength="2000" required>
 <button class="action" type="submit">Send</button>
 </form>
 
-<p class="small">MindMate is a wellness companion, not a therapist or emergency service. Avoid sharing private information such as your address or passwords.</p>
+<p class="small">MindMate is an AI wellness companion, not a therapist or emergency service. Avoid sharing private information such as your address or passwords. Messages are sent to Cloudflare AI to generate replies.</p>
 </section>
 
 <section id="journal">
@@ -129,6 +130,7 @@ function showSection(id){
   document.querySelectorAll("main section").forEach(section=>{
     section.classList.toggle("active",section.id===id);
   });
+
   navButtons.forEach(button=>{
     button.classList.toggle("active",button.dataset.section===id);
   });
@@ -150,160 +152,129 @@ document.querySelectorAll("[data-mood]").forEach(button=>{
   });
 });
 
-const chatTopics={
-  school:{
-    words:["school","exam","exams","study","homework","teacher","marks","grades","test"],
-    replies:[
-      "School can sometimes feel overwhelming. What's been happening?",
-      "Is it the workload, exams, or something happening at school that's bothering you?"
-    ]
-  },
-  friends:{
-    words:["friend","friends","friendship","ignored","left out","fight","bestie"],
-    replies:[
-      "Friendships can be complicated. Would you like to tell me what happened?",
-      "Feeling left out can be difficult. What happened with your friends?"
-    ]
-  },
-  family:{
-    words:["family","parents","mother","father","mom","dad","siblings","home"],
-    replies:[
-      "Family situations can bring up lots of feelings. What's happening?",
-      "Would you like to talk about what's been going on at home?"
-    ]
-  },
-  stress:{
-    words:["stress","stressed","anxious","anxiety","worried","pressure","nervous"],
-    replies:[
-      "It sounds like you have a lot on your mind. What's causing the most pressure?",
-      "Let's take things one step at a time. What's worrying you most?"
-    ]
-  },
-  sadness:{
-    words:["sad","lonely","unhappy","upset","empty","down"],
-    replies:[
-      "I'm sorry things feel difficult right now. Would you like to tell me more?",
-      "Thank you for sharing. What's been happening?"
-    ]
-  },
-  happiness:{
-    words:["happy","excited","great","amazing","wonderful","proud"],
-    replies:[
-      "That's lovely to hear! What made your day special?",
-      "It's great that you're sharing something positive. Tell me more!"
-    ]
-  },
-  achievements:{
-    words:["built","created","made","finished","completed","achieved","success","won"],
-    replies:[
-      "That's worth celebrating! What was your favourite part?",
-      "Well done on making progress! How did it feel to finish it?"
-    ]
-  },
-  creativity:{
-    words:["app","project","drawing","painting","coding","programming","game"],
-    replies:[
-      "That sounds creative! Tell me more about what you're making.",
-      "I love that you're exploring ideas. What inspired your project?"
-    ]
-  }
-};
+/* REAL AI CHAT CONNECTION */
 
-let lastTopic="";
+const API_URL =
+  "https://mindmate-api.garg-siddhant22.workers.dev";
 
-function hasWord(text,word){
-  const escaped=word.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-  return new RegExp("(^|\\W)"+escaped+"(\\W|$)","i").test(text);
+const chatHistory = [];
+
+const chatForm = document.getElementById("chatForm");
+const chatInput = document.getElementById("chatInput");
+const chatLog = document.getElementById("chatlog");
+const sendButton = chatForm.querySelector("button[type='submit']");
+
+function addBubble(message,type){
+  const bubble=document.createElement("div");
+  bubble.className="bubble "+type;
+  bubble.textContent=message;
+  chatLog.appendChild(bubble);
+  chatLog.scrollTop=chatLog.scrollHeight;
+  return bubble;
 }
 
-function getMindMateReply(message){
-  const text=message.toLowerCase().trim();
-
-  const safetyPhrases=[
-    "suicide","kill myself","hurt myself","self harm",
-    "self-harm","want to die","end my life"
-  ];
-
-  if(safetyPhrases.some(phrase=>text.includes(phrase))){
-    return "I'm really glad you told me. You deserve support, and you don't have to handle this alone. Please tell a trusted adult or someone who can help you right now. If you're in immediate danger, contact local emergency services. MindMate is not an emergency service.";
-  }
-
-  if(/^(hi|hello|hey|hii)[!. ]*$/.test(text)){
-    return "Hello! 💜 How has your day been going?";
-  }
-
-  if(text.includes("thank")){
-    return "You're welcome! I'm glad you felt comfortable sharing.";
-  }
-
-  if(text.includes("don't know")||text.includes("dont know")||text==="idk"){
-    return "That's okay. Sometimes it's hard to put feelings into words. We can take our time.";
-  }
-
-  if(text==="no"||text==="nope"){
-    return "That's completely okay. You don't have to talk about anything you don't want to.";
-  }
-
-  if(text==="yes"||text==="yeah"||text==="okay"){
-    return "Take your time. I'm listening. What would you like to share?";
-  }
-
-  if(lastTopic && /^(yes|yeah|actually|well|because|and then)\b/.test(text)){
-    return "I'm listening. Tell me a little more about that.";
-  }
-
-  for(const [topic,data] of Object.entries(chatTopics)){
-    if(data.words.some(word=>hasWord(text,word))){
-      lastTopic=topic;
-      const replies=data.replies;
-      return replies[Math.floor(Math.random()*replies.length)];
-    }
-  }
-
-  return "I want to understand a little better. Could you tell me more about what happened or how it made you feel?";
-}
-
-document.getElementById("chatForm").addEventListener("submit",event=>{
+chatForm.addEventListener("submit",async event=>{
   event.preventDefault();
-  const input=document.getElementById("chatInput");
-  const message=input.value.trim();
-  if(!message)return;
 
-  const log=document.getElementById("chatlog");
+  const message=chatInput.value.trim();
 
-  const userBubble=document.createElement("div");
-  userBubble.className="bubble user";
-  userBubble.textContent=message;
-  log.appendChild(userBubble);
+  if(!message || sendButton.disabled)return;
 
-  const botBubble=document.createElement("div");
-  botBubble.className="bubble bot";
-  botBubble.textContent=getMindMateReply(message);
-  log.appendChild(botBubble);
+  if(message.length>2000){
+    addBubble("Please keep your message under 2000 characters.","bot");
+    return;
+  }
 
-  input.value="";
-  log.scrollTop=log.scrollHeight;
+  addBubble(message,"user");
+
+  chatInput.value="";
+  chatInput.disabled=true;
+  sendButton.disabled=true;
+
+  const loadingBubble=addBubble("MindMate is thinking... 💜","bot");
+
+  chatHistory.push({
+    role:"user",
+    content:message
+  });
+
+  try{
+    const response=await fetch(API_URL,{
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json"
+      },
+      body:JSON.stringify({
+        messages:chatHistory.slice(-10)
+      })
+    });
+
+    const data=await response.json();
+
+    if(!response.ok){
+      throw new Error(data.error || "AI connection failed");
+    }
+
+    if(!data.reply || typeof data.reply!=="string"){
+      throw new Error("No reply received");
+    }
+
+    loadingBubble.textContent=data.reply;
+
+    chatHistory.push({
+      role:"assistant",
+      content:data.reply
+    });
+
+    if(chatHistory.length>10){
+      chatHistory.splice(0,chatHistory.length-10);
+    }
+
+  }catch(error){
+    console.error("MindMate AI error:",error);
+
+    loadingBubble.textContent=
+      "I'm having trouble connecting right now. Please try again in a moment. 💜";
+
+    chatHistory.pop();
+
+  }finally{
+    chatInput.disabled=false;
+    sendButton.disabled=false;
+    chatInput.focus();
+    chatLog.scrollTop=chatLog.scrollHeight;
+  }
 });
+
+/* JOURNAL */
 
 document.getElementById("saveJournal").addEventListener("click",()=>{
   const entry=document.getElementById("journalEntry");
   const message=entry.value.trim();
 
   if(!message){
-    document.getElementById("journalMessage").textContent="Write something before saving.";
+    document.getElementById("journalMessage").textContent=
+      "Write something before saving.";
     return;
   }
 
   const card=document.createElement("div");
   card.className="card";
+
   const paragraph=document.createElement("p");
   paragraph.textContent=message;
+
   card.appendChild(paragraph);
 
   document.getElementById("journalEntries").prepend(card);
+
   entry.value="";
-  document.getElementById("journalMessage").textContent="Your entry has been added for this session. 💜";
+
+  document.getElementById("journalMessage").textContent=
+    "Your entry has been added for this session. 💜";
 });
+
+/* RELAX / BREATHING */
 
 let breathTimer=null;
 let breathingIn=false;
@@ -313,14 +284,20 @@ function breathingStep(){
   const text=document.getElementById("breathText");
 
   breathingIn=!breathingIn;
+
   circle.classList.toggle("expand",breathingIn);
-  text.textContent=breathingIn?"Breathe in gently...":"Breathe out gently...";
+
+  text.textContent=breathingIn
+    ?"Breathe in gently..."
+    :"Breathe out gently...";
 }
 
 document.getElementById("startBreathing").addEventListener("click",()=>{
   if(breathTimer!==null)return;
+
   breathingIn=false;
   breathingStep();
+
   breathTimer=setInterval(breathingStep,4000);
 });
 
@@ -329,10 +306,16 @@ document.getElementById("stopBreathing").addEventListener("click",()=>{
     clearInterval(breathTimer);
     breathTimer=null;
   }
+
   breathingIn=false;
+
   document.getElementById("breathCircle").classList.remove("expand");
-  document.getElementById("breathText").textContent="Ready when you are.";
+
+  document.getElementById("breathText").textContent=
+    "Ready when you are.";
 });
+
+/* SERVICE WORKER */
 
 if("serviceWorker" in navigator){
   window.addEventListener("load",()=>{
